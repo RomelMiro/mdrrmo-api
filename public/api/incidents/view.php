@@ -1,71 +1,52 @@
 <?php
+declare(strict_types=1);
 
-header('Content-Type: application/json');
+/**
+ * MDRRMO Emergency Reporting API
+ * GET /api/incidents/view.php?id=123
+ */
 
-require_once _DIR_ . '/../../../src/database.php';
+header('Content-Type: application/json; charset=utf-8');
 
 try {
+    require_once __DIR__ . '/../../../src/db_connection.php';
 
-   if (!isset($_GET['id'])) {
+    $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
 
-       http_response_code(400);
+    if ($id === false || $id === null || $id < 1) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'A valid incident ID is required.'
+        ]);
+        exit;
+    }
 
-       echo json_encode([
-           'success' => false,
-           'message' => 'Incident ID is required.'
-       ]);
+    $pdo  = getDatabaseConnection();
+    $stmt = $pdo->prepare(
+        'SELECT incident_id, emergency_type, description, persons_affected,
+                latitude, longitude, gps_accuracy, status, reported_at
+         FROM public.emergency_incidents
+         WHERE incident_id = :id'
+    );
+    $stmt->execute([':id' => $id]);
+    $incident = $stmt->fetch(PDO::FETCH_ASSOC);
 
-       exit;
-   }
+    if (!$incident) {
+        http_response_code(404);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Incident not found.'
+        ]);
+        exit;
+    }
 
-   $id = (int) $_GET['id'];
-
-   $pdo = getDatabaseConnection();
-
-   $sql = "
-       SELECT
-           id,
-           incident_type,
-           description,
-           latitude,
-           longitude,
-           status,
-           created_at
-       FROM incidents
-       WHERE id = :id
-   ";
-
-   $stmt = $pdo->prepare($sql);
-
-   $stmt->execute([
-       ':id' => $id
-   ]);
-
-   $incident = $stmt->fetch();
-
-   if (!$incident) {
-
-       http_response_code(404);
-
-       echo json_encode([
-           'success' => false,
-           'message' => 'Incident not found.'
-       ]);
-
-       exit;
-   }
-
-   echo json_encode([
-       'success' => true,
-       'data' => $incident
-   ]);
-
+    echo json_encode(['success' => true, 'data' => $incident]);
 } catch (Throwable $e) {
-
-   http_response_code(500);
-
-   echo json_encode([
-       'success' => false,
-       'message' => $e->getMessage()
-   ]);
+    error_log('view incident error: ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode([
+        'success' => false,
+        'message' => 'Unable to load the incident.'
+    ]);
 }
